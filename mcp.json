@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vibe-x": {
+      "command": "vibe-x",
+      "args": ["mcp"],
+      "env": {
+        "VIBE_X_PROJECT_ROOT": "."
+      }
+    }
+  }
+}

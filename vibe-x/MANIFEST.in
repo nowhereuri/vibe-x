@@ -1,0 +1,5 @@
+recursive-include vibe_x/src *.py *.json *.md
+recursive-include vibe_x/static *
+recursive-include vibe_x/templates *
+recursive-include vibe_x/docs *.md *.txt *.json
+include vibe_x/mcp_server.py

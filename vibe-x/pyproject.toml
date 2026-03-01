@@ -45,8 +45,14 @@ e2e = ["playwright>=1.40.0"]
 vibe-x = "vibe_x.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/choidage/daker"
-Repository = "https://github.com/choidage/daker"
+Homepage = "https://github.com/nowhereuri/vibe-x"
+Repository = "https://github.com/nowhereuri/vibe-x"
 
 [tool.hatch.build.targets.wheel]
 packages = ["vibe_x"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"vibe_x/src" = "vibe_x/src"
+"vibe_x/static" = "vibe_x/static"
+"vibe_x/templates" = "vibe_x/templates"
+"vibe_x/docs" = "vibe_x/docs"
