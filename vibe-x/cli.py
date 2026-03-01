@@ -8,6 +8,7 @@
     python cli.py review <파일>      - Gate 4 코드 리뷰 단독 실행
     python cli.py arch <파일>        - Gate 5 아키텍처 검증 단독 실행
     python cli.py zone <명령>        - 작업 영역 관리
+    python cli.py watch --author 이름 - 파일 변경 자동 감지 (바이브코딩용)
     python cli.py decision <텍스트>  - 설계 결정 추출
     python cli.py mcp-status         - MCP 서버 상태 조회
     python cli.py onboarding         - 온보딩 브리핑 생성
@@ -371,6 +372,50 @@ def zone(action: str, author: str, files: tuple, desc: str) -> None:
             for fp, authors in sorted(file_map.items()):
                 table.add_row(fp, ", ".join(authors))
             console.print(table)
+
+
+@cli.command()
+@click.option("--author", required=True, help="작업자 이름 (필수)")
+@click.option("--server", default="http://localhost:8000", help="VIBE-X 서버 URL")
+@click.option("--path", "watch_path", default="..", help="감시할 디렉토리 (기본: 프로젝트 루트)")
+@click.option("--debounce", default=3.0, type=float, help="디바운스 시간 (초)")
+@click.option("--auto-release", default=10, type=int, help="자동 해제 시간 (분, 0=비활성)")
+def watch(author: str, server: str, watch_path: str, debounce: float, auto_release: int) -> None:
+    """파일 변경을 자동 감지하여 서버에 작업 영역을 등록한다.
+
+    바이브코딩에서 AI가 수정하는 파일을 실시간으로 추적하여,
+    다른 팀원과의 충돌을 사전에 방지한다.
+    Ctrl+C로 중지하면 작업 영역이 자동 해제된다.
+    """
+    from src.layer4_collab.file_watcher import FileWatcher
+
+    config = _get_config()
+    target = Path(watch_path).resolve()
+
+    console.print(Panel(
+        f"[bold cyan]작업자:[/bold cyan] {author}\n"
+        f"[bold cyan]감시 경로:[/bold cyan] {target}\n"
+        f"[bold cyan]서버:[/bold cyan] {server}\n"
+        f"[bold cyan]디바운스:[/bold cyan] {debounce}초\n"
+        f"[bold cyan]자동 해제:[/bold cyan] {auto_release}분"
+        + (" (비활성)" if auto_release == 0 else ""),
+        title="VIBE-X File Watcher",
+        border_style="cyan",
+    ))
+
+    console.print("[green]파일 감시 시작... (Ctrl+C로 중지)[/green]\n")
+
+    watcher = FileWatcher(
+        author=author,
+        server_url=server,
+        watch_path=str(target),
+        debounce_seconds=debounce,
+        auto_release_minutes=auto_release,
+        config=config,
+    )
+    watcher.start()
+
+    console.print("\n[yellow]파일 워처가 중지되었습니다.[/yellow]")
 
 
 @cli.command(name="decision")

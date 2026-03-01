@@ -590,6 +590,22 @@ async def run_pipeline(data: dict):
 
 # --- Work Zone API ---
 
+
+async def _broadcast_zone_update(event_type: str, data: dict) -> None:
+    """작업 영역 변경을 모든 WebSocket 클라이언트에 브로드캐스트한다."""
+    dead: list[WebSocket] = []
+    for ws in _ws_clients:
+        try:
+            await ws.send_json({"type": event_type, "data": data})
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        try:
+            _ws_clients.remove(ws)
+        except ValueError:
+            pass
+
+
 @app.post("/api/work-zone/declare")
 async def declare_work_zone(data: dict):
     """작업 영역을 선언한다."""
@@ -602,6 +618,14 @@ async def declare_work_zone(data: dict):
 
     result = _work_zone.declare(author=author, files=files, description=description)
     _work_zone.save_state()
+
+    await _broadcast_zone_update("zone_update", {
+        "action": "declare",
+        "author": author,
+        "files": files,
+        "conflicts": result.get("conflicts", []),
+    })
+
     return result
 
 
@@ -611,7 +635,46 @@ async def release_work_zone(data: dict):
     author = data.get("author", "")
     ok = _work_zone.release(author)
     _work_zone.save_state()
+
+    if ok:
+        await _broadcast_zone_update("zone_release", {"author": author})
+
     return {"success": ok, "author": author}
+
+
+@app.post("/api/work-zone/auto-update")
+async def auto_update_work_zone(data: dict):
+    """파일 워처에서 자동 감지된 변경을 업데이트한다."""
+    author = data.get("author", "")
+    files = data.get("files", [])
+    description = data.get("description", "")
+
+    if not author or not files:
+        return {"error": "author와 files가 필요합니다."}
+
+    if isinstance(files, str):
+        files = [f.strip() for f in files.split(",") if f.strip()]
+
+    result = _work_zone.update_zone(
+        author=author, files=files, description=description,
+    )
+    _work_zone.save_state()
+
+    await _broadcast_zone_update("zone_update", {
+        "action": "auto_update",
+        "author": author,
+        "files": result.get("new_files", []),
+        "total_files": result.get("file_count", 0),
+        "conflicts": result.get("conflicts", []),
+    })
+
+    if result.get("conflicts"):
+        await _broadcast_zone_update("zone_conflict", {
+            "author": author,
+            "conflicts": result["conflicts"],
+        })
+
+    return result
 
 
 @app.get("/api/work-zone/list")
@@ -625,6 +688,8 @@ async def list_work_zones():
                 "files": v.files,
                 "description": v.description,
                 "declared_at": v.declared_at.isoformat(),
+                "last_activity": v.last_activity.isoformat(),
+                "is_auto": v.is_auto,
             }
             for k, v in zones.items()
         ]
@@ -1012,3 +1077,42 @@ async def websocket_endpoint(websocket: WebSocket):
                 })
     except WebSocketDisconnect:
         _ws_clients.remove(websocket)
+
+
+# --- 대시보드 정적 파일 서빙 (pip 패키지용) ---
+
+def _find_dashboard_static() -> Path | None:
+    """pip 패키지에 포함된 대시보드 정적 파일 디렉토리를 탐색한다."""
+    candidates = [
+        Path(__file__).parent.parent.parent / "vibe_x" / "static",   # pip 설치 시
+        Path(__file__).parent.parent.parent / "dashboard" / "out",    # 개발 시 (npm run build)
+    ]
+    for p in candidates:
+        if p.is_dir() and (p / "index.html").exists():
+            return p
+    return None
+
+
+_dashboard_dir = _find_dashboard_static()
+
+if _dashboard_dir:
+    from fastapi.responses import FileResponse
+
+    # Next.js 정적 빌드 파일 서빙 (_next/, images 등)
+    app.mount("/_next", StaticFiles(directory=str(_dashboard_dir / "_next")), name="dashboard_next")
+
+    @app.get("/{full_path:path}")
+    async def serve_dashboard(full_path: str):
+        """SPA 라우팅: API가 아닌 모든 경로를 대시보드로 라우팅한다."""
+        # 정확한 파일이 있으면 그 파일 반환
+        file_path = _dashboard_dir / full_path
+        if file_path.is_file():
+            return FileResponse(file_path)
+
+        # 디렉토리면 index.html 확인 (trailingSlash: true)
+        index_in_dir = _dashboard_dir / full_path / "index.html"
+        if index_in_dir.is_file():
+            return FileResponse(index_in_dir)
+
+        # fallback: 루트 index.html (SPA 라우팅)
+        return FileResponse(_dashboard_dir / "index.html")

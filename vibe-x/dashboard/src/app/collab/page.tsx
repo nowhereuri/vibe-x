@@ -1,16 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { Card, CardTitle } from '@/components/ui/Card';
-import { Users, FileText, AlertTriangle } from 'lucide-react';
+import { Users, FileText, AlertTriangle, Radio } from 'lucide-react';
 
 interface WorkZone {
   author: string;
   files: string[];
   description: string;
   declared_at: string;
+  last_activity?: string;
+  is_auto?: boolean;
 }
 
 export default function CollabPage() {
@@ -19,20 +21,55 @@ export default function CollabPage() {
   const [files, setFiles] = useState('');
   const [desc, setDesc] = useState('');
   const [conflicts, setConflicts] = useState<string[]>([]);
+  const [realtimeConflicts, setRealtimeConflicts] = useState<Array<Record<string, unknown>>>([]);
 
   const [deText, setDeText] = useState('');
   const [autoSave, setAutoSave] = useState(false);
   const [decisions, setDecisions] = useState<Array<Record<string, unknown>>>([]);
   const [deLoading, setDeLoading] = useState(false);
 
-  useEffect(() => { fetchZones(); }, []);
+  const wsRef = useRef<WebSocket | null>(null);
 
-  async function fetchZones() {
+  const fetchZones = useCallback(async () => {
     try {
       const data = await api.getWorkZones();
       setZones(data.zones || []);
     } catch { /* silent */ }
-  }
+  }, []);
+
+  useEffect(() => {
+    fetchZones();
+
+    // WebSocket 연결 — 실시간 zone 업데이트 수신
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'zone_update' || msg.type === 'zone_release') {
+          fetchZones();
+        }
+        if (msg.type === 'zone_conflict') {
+          setRealtimeConflicts((prev) => [...prev, msg.data]);
+          // 5초 후 자동 소거
+          setTimeout(() => {
+            setRealtimeConflicts((prev) => prev.slice(1));
+          }, 5000);
+        }
+      } catch { /* ignore */ }
+    };
+
+    ws.onclose = () => {
+      // 재연결은 별도 처리 없이 fetchZones 폴링으로 대체
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, [fetchZones]);
 
   async function declare() {
     if (!author.trim() || !files.trim()) return;
@@ -69,6 +106,21 @@ export default function CollabPage() {
 
   return (
     <div className="space-y-6">
+      {/* 실시간 충돌 경고 (워처에서 감지) */}
+      {realtimeConflicts.length > 0 && (
+        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 animate-pulse">
+          <div className="flex items-center gap-2 mb-2">
+            <Radio size={16} className="text-red-400" />
+            <span className="text-sm font-bold text-red-400">실시간 충돌 감지!</span>
+          </div>
+          {realtimeConflicts.map((c, i) => (
+            <p key={i} className="text-xs text-red-300/80">
+              {String(c.author ?? '')} 의 파일이 다른 팀원과 겹칩니다
+            </p>
+          ))}
+        </div>
+      )}
+
       {/* Work Zone */}
       <Card>
         <CardTitle>{t('wz_title')}</CardTitle>
@@ -101,13 +153,32 @@ export default function CollabPage() {
             <div key={z.author} className="flex items-center gap-4 rounded-lg border border-white/5 bg-white/[0.02] p-4">
               <Users size={18} className="text-violet-400 shrink-0" />
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-200">{z.author}</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-gray-200">{z.author}</span>
+                  {z.is_auto && (
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-400 uppercase tracking-wider">
+                      {t('wz_auto_badge')}
+                    </span>
+                  )}
+                  <span className="text-[10px] text-gray-600">
+                    {z.files.length} files
+                  </span>
+                </div>
                 <div className="text-xs text-gray-500 mt-0.5 truncate">
                   {z.files.join(', ')}
                   {z.description && ` — ${z.description}`}
                 </div>
               </div>
-              <span className="text-xs text-gray-500">{new Date(z.declared_at).toLocaleTimeString()}</span>
+              <div className="text-right shrink-0">
+                <div className="text-xs text-gray-500">
+                  {new Date(z.declared_at).toLocaleTimeString()}
+                </div>
+                {z.last_activity && (
+                  <div className="text-[10px] text-gray-600">
+                    {t('wz_last_activity')}: {new Date(z.last_activity).toLocaleTimeString()}
+                  </div>
+                )}
+              </div>
               <button onClick={() => release(z.author)}
                 className="rounded-md border border-white/10 px-3 py-1 text-xs text-gray-400 hover:text-red-400 hover:border-red-500/30 transition-colors">
                 {t('wz_release')}

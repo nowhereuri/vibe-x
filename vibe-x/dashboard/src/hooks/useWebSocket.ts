@@ -10,7 +10,12 @@ type WSMessage = {
 
 type WSHandler = (msg: WSMessage) => void;
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://127.0.0.1:8000/ws';
+function getWsUrl(): string {
+  if (typeof window === 'undefined') return 'ws://127.0.0.1:8000/ws';
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws`;
+}
+const WS_URL = process.env.NEXT_PUBLIC_WS_URL || getWsUrl();
 const RECONNECT_DELAY_MS = 3000;
 
 export function useWebSocket(onMessage: WSHandler) {

@@ -23,7 +23,9 @@ class WorkZone:
     files: list[str]
     description: str = ""
     declared_at: datetime = field(default_factory=datetime.now)
+    last_activity: datetime = field(default_factory=datetime.now)
     is_active: bool = True
+    is_auto: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -31,7 +33,9 @@ class WorkZone:
             "files": self.files,
             "description": self.description,
             "declared_at": self.declared_at.isoformat(),
+            "last_activity": self.last_activity.isoformat(),
             "is_active": self.is_active,
+            "is_auto": self.is_auto,
         }
 
 
@@ -137,6 +141,74 @@ class WorkZoneManager:
             for f in zone.files:
                 file_map.setdefault(f, []).append(author)
         return file_map
+
+    def update_zone(
+        self, author: str, files: list[str], description: str = "",
+    ) -> dict:
+        """기존 작업 영역에 파일을 추가 병합한다 (자동 감지용).
+
+        작업 영역이 없으면 새로 생성하고, 있으면 파일 목록을 병합한다.
+
+        Args:
+            author: 작업자 식별자
+            files: 새로 변경된 파일 경로 목록
+            description: 작업 설명
+
+        Returns:
+            업데이트 결과 (충돌 정보 포함)
+        """
+        existing = self._zones.get(author)
+
+        if existing and existing.is_active:
+            # 기존 zone에 파일 병합
+            merged = list(dict.fromkeys(existing.files + files))
+            existing.files = merged
+            existing.last_activity = datetime.now()
+            existing.is_auto = True
+            if description:
+                existing.description = description
+        else:
+            # 새 zone 생성
+            zone = WorkZone(
+                author=author,
+                files=files,
+                description=description or "auto-detected",
+                is_auto=True,
+            )
+            self._zones[author] = zone
+
+        conflicts = self._detect_overlap(author, files)
+
+        if self._mcp:
+            self._mcp.publish(McpMessage(
+                msg_type=MessageType.ZONE_DECLARE,
+                sender=author,
+                payload={
+                    **(self._zones[author].to_dict()),
+                    "is_update": True,
+                },
+            ))
+
+        result = {
+            "status": "updated",
+            "author": author,
+            "file_count": len(self._zones[author].files),
+            "new_files": files,
+            "conflicts": conflicts,
+        }
+
+        self._history.append({
+            "action": "auto_update",
+            "result": result,
+            "timestamp": datetime.now().isoformat(),
+        })
+
+        if conflicts:
+            logger.warning(f"자동 감지 충돌: {author} - {len(conflicts)}건")
+        else:
+            logger.info(f"자동 감지 업데이트: {author} - +{len(files)}개 파일")
+
+        return result
 
     def save_state(self) -> Path:
         """현재 상태를 JSON 파일로 저장한다."""

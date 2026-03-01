@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vibe-x"
+version = "1.0.0"
+description = "VIBE-X: AI Team Intelligence & Collaboration Platform — 6-Gate Quality Pipeline, RAG Code Search, Real-time Conflict Detection, MCP Server"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Team VibeJewang", email = "choidage@gmail.com" },
+]
+keywords = ["vibe-x", "mcp", "code-quality", "ai", "collaboration", "vibe-coding"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "chromadb>=1.0.0",
+    "sentence-transformers>=3.0.0",
+    "click>=8.1.0",
+    "rich>=13.0.0",
+    "gitpython>=3.1.0",
+    "watchdog>=4.0.0",
+    "pydantic>=2.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.27.0",
+    "jinja2>=3.1.0",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27.0",
+    "mcp>=1.0.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.4.0"]
+e2e = ["playwright>=1.40.0"]
+
+[project.scripts]
+vibe-x = "vibe_x.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/choidage/daker"
+Repository = "https://github.com/choidage/daker"
+
+[tool.hatch.build.targets.wheel]
+packages = ["vibe_x"]

@@ -262,6 +262,15 @@ export const api = {
       body: JSON.stringify({ author }),
     }),
 
+  autoUpdateZone: (author: string, files: string[], description: string) =>
+    request<{ status: string; file_count: number; conflicts?: Array<Record<string, unknown>> }>(
+      '/api/work-zone/auto-update',
+      {
+        method: 'POST',
+        body: JSON.stringify({ author, files, description }),
+      },
+    ),
+
   extractDecisions: (text: string, autoSave: boolean) =>
     request<{ total: number; decisions: Array<Record<string, unknown>> }>('/api/decision/extract', {
       method: 'POST',
