@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xargs grep -l \"sync\\\\|context.*sync\")",
+      "Bash(grep -n \"McpServer\\\\|mcp_server\\\\|internal\\\\|event.*bus\" /d/01-PROJECT/vibe-x/daker/vibe-x/src/layer4_collab/*.py)"
+    ]
+  }
+}
